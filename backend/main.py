@@ -76,12 +76,19 @@ async def getMessage(idx_from: int, idx_to: int):
                 row["text"] if row else None, row["created_at"] if row else None
             )
         )
+    return values[idx_from:idx_to]
 
 
 @app.post("/sendMessage/")
 async def sendMessage(message: PostMessage):
     await database.execute(
-        f"INSERT INTO messages (id, text) VALUES ({randint(0, 0xFFFFFFFF)}, %(messagetext)s)",
-        {"messagetext": message.text},
+        "INSERT INTO messages (id, text) VALUES (:id, :text)",
+        {"id": randint(0, 0xFFFFFFF), "text": message.text},  # pyright: ignore
     )
     return 0
+
+
+@app.get("/maxIndex")
+async def maxIndex():
+    rows = await database.fetch_all(query="SELECT * FROM messages;")
+    return len(rows)
