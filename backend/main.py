@@ -45,6 +45,7 @@ class PostMessage(BaseModel):
 
 @dataclass
 class TextMessage:
+    id: int | None
     text: str | None
     data: Any
 
@@ -73,7 +74,9 @@ async def getMessage(idx_from: int, idx_to: int):
     for row in rows:
         values.append(
             TextMessage(
-                row["text"] if row else None, row["created_at"] if row else None
+                row["id"] if row else None,
+                row["text"] if row else None,
+                row["created_at"] if row else None,
             )
         )
     return values[idx_from:idx_to]
