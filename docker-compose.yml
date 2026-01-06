@@ -1,0 +1,95 @@
+version: "3.8"
+
+services:
+  postgres_db:
+    image: postgres:15
+    container_name: postgres_db
+    restart: always
+    env_file:
+      - .env
+    environment:
+      # Database name can come from .env (POSTGRES_DB) or fallback to `appdb`
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    secrets:
+      - pg_user
+      - pg_pw
+    # Read the Docker secret files into env vars and then exec the official entrypoint.
+    # This ensures the database initializes with the provided user/password.
+    command:
+      [
+        "sh",
+        "-c",
+        "export POSTGRES_USER=$(cat /run/secrets/pg_user) && export POSTGRES_PASSWORD=$(cat /run/secrets/pg_pw) && exec docker-entrypoint.sh postgres",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $(cat /run/secrets/pg_user) -d ${POSTGRES_DB:-appdb}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    volumes:
+      - ./backend:/app
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: app-backend:latest
+    container_name: app_backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    environment:
+      # Application should read DB connection parts from these variables and/or
+      # from the secret files exposed at /run/secrets/*
+      # We expose the path of the secrets so the app can securely read them:
+      DB_USER_FILE: /run/secrets/pg_user
+      DB_PASSWORD_FILE: /run/secrets/pg_pw
+      DB_HOST: ${DATABASE_HOST:-postgres_db}
+      DB_PORT: ${DATABASE_PORT:-5432}
+      DB_NAME: ${POSTGRES_DB:-appdb}
+      # Tell the start wrapper which ASGI app to launch (overrides its default)
+      UVICORN_APP: main:app
+    secrets:
+      - pg_user
+      - pg_pw
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: app-frontend:latest
+    container_name: app_frontend
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - backend
+    environment:
+      # Frontend can use an API base URL defined in .env (e.g. REACT_APP_API_URL or VITE_API_URL)
+      # Example variables will live in .env / .env.example
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  postgres_data:
+    driver: local
+
+secrets:
+  pg_user:
+    file: ./secrets/pg_user
+  pg_pw:
+    file: ./secrets/pg_pw

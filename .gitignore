@@ -1,0 +1,9 @@
+# ignore local secrets and runtime data
+secrets/
+postgresql/
+
+# environment file with sensitive values - DO NOT commit
+.env
+
+# keep an example/template in the repo
+!.env.example

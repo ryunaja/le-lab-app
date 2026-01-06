@@ -1,0 +1,87 @@
+import os
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from random import randint
+from typing import Any
+
+from databases import Database
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+# Read DATABASE_URL that the start script / docker-compose supplies.
+# The start script constructs DATABASE_URL from Docker secrets if needed.
+DATABASE_URL = os.getenv(
+    "DATABASE_URL", "postgresql://postgres:postgres@postgres_db:5432/appdb"
+)
+
+# Create a databases.Database instance (async)
+database = Database(DATABASE_URL)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Connect to the database when the app starts
+    await database.connect()
+    # create table if it doesn't exist (safe to run multiple times)
+    await database.execute("""
+        CREATE TABLE IF NOT EXISTS messages (
+          id SERIAL PRIMARY KEY,
+          text TEXT NOT NULL,
+          created_at TIMESTAMP DEFAULT now()
+        );
+        """)
+
+    yield
+    # Disconnect when the app stops
+    await database.disconnect()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+class PostMessage(BaseModel):
+    text: str
+
+
+@dataclass
+class TextMessage:
+    text: str | None
+    data: Any
+
+
+class HealthResponse(BaseModel):
+    message: str
+    db_value: int | None = None
+
+
+@app.get("/healthCheck", response_model=HealthResponse)
+async def healthCheck():
+    """
+    Example endpoint that demonstrates a simple DB query using the
+    async `databases` package. It runs a trivial `SELECT 1 AS value`
+    so the endpoint works even if no application tables exist yet.
+    """
+    row = await database.fetch_one(query="SELECT 1 AS value")
+    value = row["value"] if row else None
+    return HealthResponse(message="Hello world", db_value=value)
+
+
+@app.get("/getMessage/{idx_from}/{idx_to}")
+async def getMessage(idx_from: int, idx_to: int):
+    rows = await database.fetch_all(query="SELECT * FROM messages;")
+    values = []
+    for row in rows:
+        values.append(
+            TextMessage(
+                row["text"] if row else None, row["created_at"] if row else None
+            )
+        )
+
+
+@app.post("/sendMessage/")
+async def sendMessage(message: PostMessage):
+    await database.execute(
+        f"INSERT INTO messages (id, text) VALUES ({randint(0, 0xFFFFFFFF)}, %(messagetext)s)",
+        {"messagetext": message.text},
+    )
+    return 0
