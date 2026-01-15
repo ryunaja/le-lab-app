@@ -58,6 +58,9 @@ services:
       DB_HOST: ${DATABASE_HOST:-postgres_db}
       DB_PORT: ${DATABASE_PORT:-5432}
       DB_NAME: ${POSTGRES_DB:-appdb}
+      # Frontend origin (exposed so backend can read it and configure CORS)
+      # Falls back to localhost:8080 when not provided by the environment
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
       # Tell the start wrapper which ASGI app to launch (overrides its default)
       UVICORN_APP: main:app
     secrets:
