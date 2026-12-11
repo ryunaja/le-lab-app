@@ -72,6 +72,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+# Standard CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -79,6 +81,46 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Fallback HTTP middleware to ensure CORS headers are present in responses.
+# This helps when headers are stripped by an intermediate proxy or when
+# a code path returns a response without the CORS headers applied by the
+# standard middleware. Keep this as a debug/fallback — it should not be
+# necessary in normal operation.
+@app.middleware("http")
+async def ensure_cors_headers(request, call_next):
+    response = await call_next(request)
+
+    # If a response already contains Access-Control-Allow-Origin, do not overwrite it.
+    existing_headers = {k.lower() for k in response.headers.keys()}
+    origin = request.headers.get("origin")
+
+    if "access-control-allow-origin" not in existing_headers:
+        # If wildcard is configured, set '*'
+        if origins == ["*"]:
+            response.headers["Access-Control-Allow-Origin"] = "*"
+        # If the request sent an Origin and it's explicitly allowed, echo it back
+        elif origin and origin in origins:
+            response.headers["Access-Control-Allow-Origin"] = origin
+        # Otherwise, do not set the header (deny)
+
+    # Ensure credentials header is present when applicable
+    if (
+        "access-control-allow-origin"
+        in {k.lower(): v for k, v in response.headers.items()}
+        and allow_credentials
+    ):
+        # Only set if not already present
+        response.headers.setdefault("Access-Control-Allow-Credentials", "true")
+
+    # Provide reasonable defaults for allowed methods/headers if missing
+    response.headers.setdefault("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+    response.headers.setdefault(
+        "Access-Control-Allow-Headers", "Origin,Content-Type,Accept,Authorization"
+    )
+
+    return response
 
 
 class PostMessage(BaseModel):
